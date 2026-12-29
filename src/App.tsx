@@ -63,7 +63,7 @@ export default function App() {
             cursor: 'pointer',
           }}
         >
-          Prueba interactiva: {count}
+          Prueba interactiva version 2: {count}
         </button>
       </section>
     </main>
