@@ -318,7 +318,7 @@ function ProductModal({ product, onClose, onSaved }: ProductModalProps) {
         if (e.target === e.currentTarget && !saving) onClose()
       }}
     >
-      <div className="modal-card modal-movement">
+      <div className="modal-card">
         <div className="modal-header">
           <div>
             <h2 className="modal-title">{isNew ? 'Nuevo producto' : 'Editar producto'}</h2>
@@ -412,7 +412,11 @@ function ProductModal({ product, onClose, onSaved }: ProductModalProps) {
 
           {!isNew && (
             <p className="field-hint">
-              Stock actual: <strong>{formatQty(product.quantity)} {product.unit}</strong>. Para corregirlo, usa <strong>Mover → Ajuste</strong> en la pestaña Stock y así queda registrado en Movimientos.
+              Stock actual:{' '}
+              <strong>
+                {formatQty(product.quantity)} {product.unit}
+              </strong>
+              . Para corregirlo, usa <strong>Mover → Ajuste</strong> en la pestaña Stock y así queda registrado en Movimientos.
             </p>
           )}
 
@@ -480,7 +484,7 @@ function MovementModal({
   )
 
   const parsedValue = parseDecimalInput(amountInput)
-  const presets = selectedProduct ? getPresetQuantities(selectedProduct.unit) : [1, 2, 3, 5]
+  const presets = selectedProduct ? getPresetQuantities(selectedProduct.unit) : [0.5, 1, 2, 3, 5]
 
   const previewResult = useMemo(() => {
     if (!selectedProduct || !Number.isFinite(parsedValue)) {
@@ -600,7 +604,7 @@ function MovementModal({
 
   return (
     <div
-      className="modal-overlay"
+      className="modal-overlay modal-overlay-movement"
       role="dialog"
       aria-modal="true"
       onClick={(e) => {
@@ -1534,6 +1538,111 @@ export default function App() {
                 ) : stockView === 'grid' ? (
                   <div className="stock-grid">
                     {filteredStock.map((p) => {
+                      const st = stockStatusInfo(p)
+                      const step = getQuickStep(p.unit)
+                      const isBusy = busyStockIds.has(p.id_stock)
+                      return (
+                        <article key={p.id} className={`stock-card ${st.cardClass}`}>
+                          <div>
+                            <div className="stock-card-top">
+                              <div className="stock-badges">
+                                <span className={categoryBadgeClass(p.type)}>
+                                  {PRODUCT_TYPE_LABELS[p.type]}
+                                </span>
+                                <span className={st.badgeClass}>{st.label}</span>
+                              </div>
+                              <span
+                                className={`mov-count-badge ${p.movement_count > 0 ? 'has-usage' : ''}`}
+                                title="Total de movimientos registrados"
+                              >
+                                {p.movement_count} mov.
+                              </span>
+                            </div>
+                            <h2 className="stock-name">{p.name}</h2>
+                          </div>
+
+                          <div className="stock-qty-row">
+                            <button
+                              type="button"
+                              className="stock-qty-btn"
+                              onClick={() => setMovementModalState({ open: true, idStock: p.id_stock })}
+                              title="Pulsar para mover o ajustar cantidad"
+                            >
+                              <span className="stock-qty-value">{formatQty(p.quantity)}</span>
+                              <span className="stock-qty-unit">{p.unit}</span>
+                            </button>
+                            <span className="stock-alert-meta">
+                              Mín. {formatQty(p.quantity_alert)}
+                            </span>
+                          </div>
+
+                          <div className="stock-bar-track" aria-hidden="true">
+                            <div
+                              className={`stock-bar-fill ${st.barClass}`}
+                              style={{ width: `${st.barWidth}%` }}
+                            />
+                          </div>
+
+                          <div className="stock-actions">
+                            <button
+                              type="button"
+                              className="stepper-btn minus"
+                              disabled={isBusy || p.quantity <= 0}
+                              onClick={() => void handleQuickStep(p, 'minus')}
+                              title={`Restar ${step} ${p.unit} (consumo)`}
+                            >
+                              −{step}
+                            </button>
+                            <button
+                              type="button"
+                              className="stepper-btn plus"
+                              disabled={isBusy}
+                              onClick={() => void handleQuickStep(p, 'plus')}
+                              title={`Sumar ${step} ${p.unit} (compra)`}
+                            >
+                              +{step}
+                            </button>
+                            <button
+                              type="button"
+                              className="stepper-btn move"
+                              disabled={isBusy}
+                              onClick={() => setMovementModalState({ open: true, idStock: p.id_stock })}
+                            >
+                              Mover
+                            </button>
+                          </div>
+
+                          <div className="stock-card-footer">
+                            <span>Act. {formatDateTime(p.update_date)}</span>
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => openProductHistory(p)}
+                            >
+                              <IconHistory />
+                              <span>Historial</span>
+                            </button>
+                          </div>
+                        </article>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="table-card">
+                    <div className="table-scroll">
+                      <table className="data-table data-table-stock-list">
+                        <thead>
+                          <tr>
+                            <th>Producto</th>
+                            <th>Categoría</th>
+                            <th>Stock</th>
+                            <th>Mov.</th>
+                            <th>Estado</th>
+                            <th style={{ textAlign: 'right' }}>Acciones rápidas</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredStock.map((p) => {
                             const st = stockStatusInfo(p)
                             const isBusy = busyStockIds.has(p.id_stock)
                             return (
@@ -1606,82 +1715,6 @@ export default function App() {
                                       type="button"
                                       className="list-step-btn move"
                                       disabled={isBusy}
-                                      onClick={() =>
-                                        setMovementModalState({ open: true, idStock: p.id_stock })
-                                      }
-                                    >
-                                      Mover
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            )
-                          })}
-                  </div>
-                ) : (
-                  <div className="table-card">
-                    <div className="table-scroll">
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th>Producto</th>
-                            <th>Categoría</th>
-                            <th>Stock</th>
-                            <th>Mov.</th>
-                            <th>Estado</th>
-                            <th style={{ textAlign: 'right' }}>Acciones rápidas</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredStock.map((p) => {
-                            const st = stockStatusInfo(p)
-                            const step = getQuickStep(p.unit)
-                            const isBusy = busyStockIds.has(p.id_stock)
-                            return (
-                              <tr key={p.id}>
-                                <td className="cell-strong">{p.name}</td>
-                                <td>
-                                  <span className={categoryBadgeClass(p.type)}>
-                                    {PRODUCT_TYPE_LABELS[p.type]}
-                                  </span>
-                                </td>
-                                <td className="cell-num">
-                                  <strong>{formatQty(p.quantity)}</strong> {p.unit}
-                                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                                    Mín. {formatQty(p.quantity_alert)}
-                                  </div>
-                                </td>
-                                <td className="cell-num">
-                                  <span
-                                    className={`mov-count-badge ${p.movement_count > 0 ? 'has-usage' : ''}`}
-                                  >
-                                    {p.movement_count}
-                                  </span>
-                                </td>
-                                <td>
-                                  <span className={st.badgeClass}>{st.label}</span>
-                                </td>
-                                <td>
-                                  <div className="row-actions">
-                                    <button
-                                      type="button"
-                                      className="btn btn-danger btn-sm"
-                                      disabled={isBusy || p.quantity <= 0}
-                                      onClick={() => void handleQuickStep(p, 'minus')}
-                                    >
-                                      −{step}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="btn btn-primary btn-sm"
-                                      disabled={isBusy}
-                                      onClick={() => void handleQuickStep(p, 'plus')}
-                                    >
-                                      +{step}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="btn btn-secondary btn-sm"
                                       onClick={() =>
                                         setMovementModalState({ open: true, idStock: p.id_stock })
                                       }
@@ -2160,9 +2193,7 @@ export default function App() {
           onClose={() => setProductModalState({ open: false, product: null })}
           onSaved={(saved, isNew) => {
             setProducts((prev) =>
-              isNew
-                ? [...prev, saved]
-                : prev.map((p) => (p.id === saved.id ? saved : p))
+              isNew ? [...prev, saved] : prev.map((p) => (p.id === saved.id ? saved : p))
             )
             if (isNew && saved.quantity > 0) {
               void getMovimientos({ limit: 150 })

@@ -183,7 +183,12 @@ export function sortProducts(
 export function getQuickStep(unit: string): number {
   const normalized = unit.trim().toLowerCase()
   if (normalized === 'g' || normalized === 'gr' || normalized === 'ml') return 100
-  if (normalized === 'kg' || normalized === 'l' || normalized === 'litro' || normalized === 'litros') {
+  if (
+    normalized === 'kg' ||
+    normalized === 'l' ||
+    normalized === 'litro' ||
+    normalized === 'litros'
+  ) {
     return 0.5
   }
   return 1
@@ -194,10 +199,15 @@ export function getPresetQuantities(unit: string): number[] {
   if (normalized === 'g' || normalized === 'gr' || normalized === 'ml') {
     return [50, 100, 250, 500, 1000]
   }
-  if (normalized === 'kg' || normalized === 'l' || normalized === 'litro' || normalized === 'litros') {
+  if (
+    normalized === 'kg' ||
+    normalized === 'l' ||
+    normalized === 'litro' ||
+    normalized === 'litros'
+  ) {
     return [0.25, 0.5, 1, 2, 4]
   }
-  return [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 6]
+  return [0.5, 1, 2, 3, 4, 6]
 }
 
 export function parseDecimalInput(raw: string): number {

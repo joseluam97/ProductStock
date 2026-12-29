@@ -7,12 +7,13 @@ import type {
 } from './types'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const { headers, ...rest } = options ?? {}
   const res = await fetch(path, {
+    ...rest,
     headers: {
       'Content-Type': 'application/json',
-      ...(options?.headers ?? {}),
+      ...(headers ?? {}),
     },
-    ...options,
   })
 
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T
@@ -54,7 +55,9 @@ export function getHealth(): Promise<HealthResponse> {
 }
 
 export function getProductos(includeInactive = true): Promise<ProductStock[]> {
-  return request<ProductStock[]>(`/api/productos?includeInactive=${includeInactive ? 'true' : 'false'}`)
+  return request<ProductStock[]>(
+    `/api/productos?includeInactive=${includeInactive ? 'true' : 'false'}`
+  )
 }
 
 export function createProducto(payload: {
