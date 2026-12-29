@@ -1,0 +1,7 @@
+services:
+  web-product-stock:
+    build: .
+    container_name: web-product-stock
+    ports:
+      - "8080:80"
+    restart: unless-stopped
