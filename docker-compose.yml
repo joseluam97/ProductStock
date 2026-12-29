@@ -1,8 +1,22 @@
 services:
-  web-product-stock:
+  api:
+    build: ./api
+    pull_policy: build
+    container_name: productstock-api
+    environment:
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    restart: unless-stopped
+
+  web-prueba:
     build: .
     pull_policy: build
-    container_name: web-product-stock
+    container_name: web-prueba
+    depends_on:
+      - api
     ports:
       - "8080:80"
     restart: unless-stopped

@@ -1,71 +1,43 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+
+type ProductoStock = {
+  id: number
+  name: string
+  type: 'Fresco' | 'Congelado' | 'Estanteria'
+  unit: string
+  quantity: string
+  low_stock: boolean
+}
 
 export default function App() {
-  const [count, setCount] = useState(0)
+  const [status, setStatus] = useState('Comprobando conexión con PostgreSQL...')
+  const [productos, setProductos] = useState<ProductoStock[]>([])
+
+  useEffect(() => {
+    Promise.all([
+      fetch('/api/health').then((r) => r.json()),
+      fetch('/api/productos').then((r) => r.json()),
+    ])
+      .then(([health, items]) => {
+        if (!health.ok) throw new Error(health.error || 'Error de conexión')
+        setStatus(`Conectado a ${health.db_name} (${new Date(health.db_time).toLocaleString('es-ES')})`)
+        setProductos(Array.isArray(items) ? items : [])
+      })
+      .catch((err) => setStatus(`Error: ${err.message}`))
+  }, [])
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        background: '#0f172a',
-        color: '#f8fafc',
-        padding: '2rem',
-        boxSizing: 'border-box',
-      }}
-    >
-      <section
-        style={{
-          maxWidth: '480px',
-          width: '100%',
-          background: '#1e293b',
-          borderRadius: '16px',
-          padding: '2rem',
-          textAlign: 'center',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.35)',
-        }}
-      >
-        <span
-          style={{
-            display: 'inline-block',
-            padding: '0.25rem 0.75rem',
-            borderRadius: '999px',
-            background: '#10b981',
-            color: '#052e16',
-            fontWeight: 700,
-            fontSize: '0.8rem',
-            marginBottom: '1rem',
-          }}
-        >
-          DESPLIEGUE CORRECTO
-        </span>
-
-        <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.75rem' }}>
-          Web React en servidor local
-        </h1>
-        <p style={{ margin: '0 0 1.5rem', color: '#94a3b8' }}>
-          Servida desde <strong>{window.location.origin}</strong>
-        </p>
-
-        <button
-          type="button"
-          onClick={() => setCount((c) => c + 1)}
-          style={{
-            background: '#38bdf8',
-            color: '#082f49',
-            border: 'none',
-            borderRadius: '10px',
-            padding: '0.75rem 1.25rem',
-            fontWeight: 700,
-            fontSize: '1rem',
-            cursor: 'pointer',
-          }}
-        >
-          Prueba interactiva version 2: {count}
-        </button>
-      </section>
+    <main style={{ padding: '2rem', fontFamily: 'system-ui, sans-serif' }}>
+      <h1>ProductStock</h1>
+      <p>{status}</p>
+      <ul>
+        {productos.map((p) => (
+          <li key={p.id}>
+            <strong>{p.name}</strong> ({p.type}) — {p.quantity} {p.unit}
+            {p.low_stock ? ' [Stock bajo]' : ''}
+          </li>
+        ))}
+      </ul>
     </main>
   )
 }
