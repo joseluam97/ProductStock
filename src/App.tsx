@@ -10,20 +10,28 @@ import {
   getProductos,
   updateProducto,
 } from './api'
+import type { StockSnapshot } from './api'
 import type {
   ActiveTab,
   HealthResponse,
   Movement,
+  MovementSortOption,
   MovementType,
+  ProductSortOption,
   ProductStock,
   ProductType,
   StockActionMode,
+  StockStatusFilter,
 } from './types'
 import {
+  MOVEMENT_SORT_OPTIONS,
   MOVEMENT_TYPE_META,
+  PRODUCT_SORT_OPTIONS,
   PRODUCT_TYPES,
   PRODUCT_TYPE_LABELS,
+  STOCK_STATUS_OPTIONS,
   UNIT_SUGGESTIONS,
+  compareNamesEs,
   formatDateTime,
   formatQty,
   formatSignedQty,
@@ -31,6 +39,7 @@ import {
   getPresetQuantities,
   getQuickStep,
   parseDecimalInput,
+  sortProducts,
 } from './types'
 
 type ToastState = {
@@ -39,12 +48,17 @@ type ToastState = {
   undoMovementId?: number
 }
 
-type StockFilter = 'Todos' | ProductType | 'low'
-
 function categoryBadgeClass(type: ProductType): string {
   if (type === 'Fresco') return 'badge badge-fresco'
   if (type === 'Congelado') return 'badge badge-congelado'
   return 'badge badge-estanteria'
+}
+
+function matchesStockStatus(p: ProductStock, status: StockStatusFilter): boolean {
+  if (status === 'low') return p.low_stock
+  if (status === 'out') return p.quantity <= 0
+  if (status === 'ok') return !p.low_stock && p.quantity > 0
+  return true
 }
 
 function stockStatusInfo(p: ProductStock): {
@@ -101,7 +115,7 @@ function copyTextFallback(text: string): boolean {
   return ok
 }
 
-/* Iconos SVG integrados (sin dependencias externas) */
+/* Iconos SVG integrados */
 function IconBox() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -424,11 +438,7 @@ interface MovementModalProps {
   initialProductIdStock: number | null
   onClose: () => void
   onCompleted: (result: {
-    idStock: number
-    newQuantity: number
-    newAlert: number
-    updateDate: string
-    lowStock: boolean
+    stock: StockSnapshot
     movement: Movement | null
     toastMessage: string
   }) => void
@@ -474,11 +484,21 @@ function MovementModal({
 
   const previewResult = useMemo(() => {
     if (!selectedProduct || !Number.isFinite(parsedValue)) {
-      return { valid: false, nextQty: selectedProduct?.quantity ?? 0, diff: 0, msg: 'Introduce una cantidad válida' }
+      return {
+        valid: false,
+        nextQty: selectedProduct?.quantity ?? 0,
+        diff: 0,
+        msg: 'Introduce una cantidad válida',
+      }
     }
     if (mode === 'ajuste_exacto') {
       if (parsedValue < 0) {
-        return { valid: false, nextQty: parsedValue, diff: 0, msg: 'La cantidad real no puede ser negativa' }
+        return {
+          valid: false,
+          nextQty: parsedValue,
+          diff: 0,
+          msg: 'La cantidad real no puede ser negativa',
+        }
       }
       const rounded = Math.round(parsedValue * 100) / 100
       return {
@@ -489,7 +509,12 @@ function MovementModal({
       }
     }
     if (parsedValue <= 0) {
-      return { valid: false, nextQty: selectedProduct.quantity, diff: 0, msg: 'La cantidad debe ser mayor que 0' }
+      return {
+        valid: false,
+        nextQty: selectedProduct.quantity,
+        diff: 0,
+        msg: 'La cantidad debe ser mayor que 0',
+      }
     }
     const delta = mode === 'entrada_compra' ? parsedValue : -parsedValue
     const nextQty = Math.round((selectedProduct.quantity + delta) * 100) / 100
@@ -546,11 +571,7 @@ function MovementModal({
           notes: notes.trim() || 'Ajuste de inventario',
         })
         onCompleted({
-          idStock: res.stock.id_stock,
-          newQuantity: res.stock.quantity,
-          newAlert: res.stock.quantity_alert,
-          updateDate: res.stock.update_date,
-          lowStock: res.stock.low_stock,
+          stock: res.stock,
           movement: res.movement,
           toastMessage: res.movement
             ? `Ajustado ${selectedProduct.name} a ${formatQty(res.stock.quantity)} ${selectedProduct.unit}`
@@ -565,11 +586,7 @@ function MovementModal({
           notes: notes.trim() || null,
         })
         onCompleted({
-          idStock: res.stock.id_stock,
-          newQuantity: res.stock.quantity,
-          newAlert: res.stock.quantity_alert,
-          updateDate: res.stock.update_date,
-          lowStock: res.stock.low_stock,
+          stock: res.stock,
           movement: res.movement,
           toastMessage: `${MOVEMENT_TYPE_META[movType].shortLabel}: ${formatSignedQty(res.movement.quantity)} ${selectedProduct.unit} de ${selectedProduct.name}`,
         })
@@ -742,21 +759,27 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  /* Filtros Stock */
+  /* Filtros y ordenación Stock */
   const [stockSearch, setStockSearch] = useState('')
-  const [stockFilter, setStockFilter] = useState<StockFilter>('Todos')
+  const [stockCategory, setStockCategory] = useState<'Todos' | ProductType>('Todos')
+  const [stockStatus, setStockStatus] = useState<StockStatusFilter>('Todos')
+  const [stockSort, setStockSort] = useState<ProductSortOption>('most_used')
   const [stockView, setStockView] = useState<'grid' | 'table'>('grid')
   const [busyStockIds, setBusyStockIds] = useState<Set<number>>(() => new Set())
 
-  /* Filtros Productos */
+  /* Filtros y ordenación Productos */
   const [prodSearch, setProdSearch] = useState('')
   const [prodFilterType, setProdFilterType] = useState<'Todos' | ProductType>('Todos')
+  const [prodStatus, setProdStatus] = useState<StockStatusFilter>('Todos')
+  const [prodSort, setProdSort] = useState<ProductSortOption>('most_used')
   const [showInactive, setShowInactive] = useState(false)
   const [busyProductIds, setBusyProductIds] = useState<Set<number>>(() => new Set())
 
-  /* Filtros Movimientos */
+  /* Filtros y ordenación Movimientos */
   const [movSearch, setMovSearch] = useState('')
   const [movFilterType, setMovFilterType] = useState<'Todos' | MovementType>('Todos')
+  const [movCategory, setMovCategory] = useState<'Todos' | ProductType>('Todos')
+  const [movSort, setMovSort] = useState<MovementSortOption>('newest')
   const [movFilterProduct, setMovFilterProduct] = useState<{
     id_stock: number
     name: string
@@ -874,31 +897,53 @@ export default function App() {
 
   const filteredStock = useMemo(() => {
     const q = stockSearch.trim().toLowerCase()
-    return activeProducts.filter((p) => {
-      if (stockFilter === 'low' && !p.low_stock) return false
-      if (stockFilter !== 'Todos' && stockFilter !== 'low' && p.type !== stockFilter) return false
-      if (q && !p.name.toLowerCase().includes(q) && !PRODUCT_TYPE_LABELS[p.type].toLowerCase().includes(q)) {
+    const filtered = activeProducts.filter((p) => {
+      if (!matchesStockStatus(p, stockStatus)) return false
+      if (stockCategory !== 'Todos' && p.type !== stockCategory) return false
+      if (
+        q &&
+        !p.name.toLowerCase().includes(q) &&
+        !PRODUCT_TYPE_LABELS[p.type].toLowerCase().includes(q) &&
+        !p.unit.toLowerCase().includes(q)
+      ) {
         return false
       }
       return true
     })
-  }, [activeProducts, stockFilter, stockSearch])
+    return sortProducts(filtered, stockSort, false)
+  }, [activeProducts, stockStatus, stockCategory, stockSearch, stockSort])
+
+  const hasCustomStockControls =
+    stockSearch.trim() !== '' ||
+    stockCategory !== 'Todos' ||
+    stockStatus !== 'Todos' ||
+    stockSort !== 'most_used'
 
   const filteredProducts = useMemo(() => {
     const q = prodSearch.trim().toLowerCase()
-    return products.filter((p) => {
+    const filtered = products.filter((p) => {
       if (!showInactive && !p.active) return false
+      if (!matchesStockStatus(p, prodStatus)) return false
       if (prodFilterType !== 'Todos' && p.type !== prodFilterType) return false
       if (q && !p.name.toLowerCase().includes(q) && !p.unit.toLowerCase().includes(q)) return false
       return true
     })
-  }, [products, showInactive, prodFilterType, prodSearch])
+    return sortProducts(filtered, prodSort, true)
+  }, [products, showInactive, prodStatus, prodFilterType, prodSearch, prodSort])
+
+  const hasCustomProdControls =
+    prodSearch.trim() !== '' ||
+    prodFilterType !== 'Todos' ||
+    prodStatus !== 'Todos' ||
+    showInactive ||
+    prodSort !== 'most_used'
 
   const filteredMovements = useMemo(() => {
     const q = movSearch.trim().toLowerCase()
-    return movements.filter((m) => {
+    const filtered = movements.filter((m) => {
       if (movFilterProduct && m.id_stock !== movFilterProduct.id_stock) return false
       if (movFilterType !== 'Todos' && m.type !== movFilterType) return false
+      if (movCategory !== 'Todos' && m.product_type !== movCategory) return false
       if (q) {
         const hitName = m.product_name.toLowerCase().includes(q)
         const hitNotes = (m.notes ?? '').toLowerCase().includes(q)
@@ -906,25 +951,49 @@ export default function App() {
       }
       return true
     })
-  }, [movements, movFilterProduct, movFilterType, movSearch])
+
+    return [...filtered].sort((a, b) => {
+      switch (movSort) {
+        case 'newest': {
+          const diff = (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)
+          return diff !== 0 ? diff : b.id - a.id
+        }
+        case 'oldest': {
+          const diff = (Date.parse(a.date) || 0) - (Date.parse(b.date) || 0)
+          return diff !== 0 ? diff : a.id - b.id
+        }
+        case 'qty_desc': {
+          const diff = Math.abs(b.quantity) - Math.abs(a.quantity)
+          return diff !== 0 ? diff : (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)
+        }
+        case 'product_asc': {
+          const nameDiff = compareNamesEs(a.product_name, b.product_name)
+          return nameDiff !== 0 ? nameDiff : (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)
+        }
+      }
+    })
+  }, [movements, movFilterProduct, movFilterType, movCategory, movSearch, movSort])
+
+  const hasCustomMovControls =
+    movSearch.trim() !== '' ||
+    movFilterType !== 'Todos' ||
+    movCategory !== 'Todos' ||
+    movFilterProduct !== null ||
+    movSort !== 'newest'
 
   /* Acciones rápidas */
-  function patchLocalStock(
-    idStock: number,
-    nextQty: number,
-    nextAlert: number,
-    updateDate: string,
-    lowStock: boolean
-  ) {
+  function patchLocalStock(snapshot: StockSnapshot) {
     setProducts((prev) =>
       prev.map((p) =>
-        p.id_stock === idStock
+        p.id_stock === snapshot.id_stock
           ? {
               ...p,
-              quantity: nextQty,
-              quantity_alert: nextAlert,
-              update_date: updateDate,
-              low_stock: lowStock,
+              quantity: snapshot.quantity,
+              quantity_alert: snapshot.quantity_alert,
+              update_date: snapshot.update_date,
+              low_stock: snapshot.low_stock,
+              movement_count: snapshot.movement_count,
+              last_movement_date: snapshot.last_movement_date,
             }
           : p
       )
@@ -946,13 +1015,7 @@ export default function App() {
         type: movType,
         quantity: amount,
       })
-      patchLocalStock(
-        res.stock.id_stock,
-        res.stock.quantity,
-        res.stock.quantity_alert,
-        res.stock.update_date,
-        res.stock.low_stock
-      )
+      patchLocalStock(res.stock)
       setMovements((prev) => [res.movement, ...prev].slice(0, 150))
       showToast(
         `${MOVEMENT_TYPE_META[movType].shortLabel}: ${formatSignedQty(res.movement.quantity)} ${p.unit} de ${p.name}`,
@@ -974,13 +1037,7 @@ export default function App() {
     setBusyMovIds((prev) => new Set(prev).add(movId))
     try {
       const res = await deleteMovimiento(movId)
-      patchLocalStock(
-        res.stock.id_stock,
-        res.stock.quantity,
-        res.stock.quantity_alert,
-        res.stock.update_date,
-        res.stock.low_stock
-      )
+      patchLocalStock(res.stock)
       setMovements((prev) => prev.filter((m) => m.id !== movId))
       setConfirmUndoId(null)
       showToast('Movimiento deshecho y stock restaurado.')
@@ -1013,7 +1070,10 @@ export default function App() {
   }
 
   async function handleCopyShoppingList() {
-    const lowItems = activeProducts.filter((p) => p.low_stock)
+    const lowItems = sortProducts(
+      activeProducts.filter((p) => p.low_stock),
+      'most_used'
+    )
     if (lowItems.length === 0) {
       showToast('No hay productos en stock bajo ahora mismo.')
       return
@@ -1042,10 +1102,35 @@ export default function App() {
     }
   }
 
+  function resetStockControls() {
+    setStockSearch('')
+    setStockCategory('Todos')
+    setStockStatus('Todos')
+    setStockSort('most_used')
+  }
+
+  function resetProdControls() {
+    setProdSearch('')
+    setProdFilterType('Todos')
+    setProdStatus('Todos')
+    setShowInactive(false)
+    setProdSort('most_used')
+  }
+
+  function resetMovControls() {
+    setMovSearch('')
+    setMovFilterType('Todos')
+    setMovCategory('Todos')
+    setMovFilterProduct(null)
+    setMovSort('newest')
+  }
+
   function openProductHistory(p: ProductStock) {
     setMovFilterProduct({ id_stock: p.id_stock, name: p.name })
     setMovFilterType('Todos')
+    setMovCategory('Todos')
     setMovSearch('')
+    setMovSort('newest')
     setActiveTab('movimientos')
     setMobileMenuOpen(false)
   }
@@ -1058,7 +1143,7 @@ export default function App() {
   const pageMeta: Record<ActiveTab, { title: string; subtitle: string }> = {
     stock: {
       title: 'Stock de cocina',
-      subtitle: 'Control rápido de cantidades, consumo diario y avisos de compra.',
+      subtitle: 'Arriba aparecen los productos más usados; filtra y ordena desde la barra superior.',
     },
     productos: {
       title: 'Productos',
@@ -1250,8 +1335,11 @@ export default function App() {
                 <div className="kpi-grid">
                   <button
                     type="button"
-                    className={`kpi-card ${stockFilter === 'Todos' ? 'active' : ''}`}
-                    onClick={() => setStockFilter('Todos')}
+                    className={`kpi-card ${stockStatus === 'Todos' && stockCategory === 'Todos' ? 'active' : ''}`}
+                    onClick={() => {
+                      setStockStatus('Todos')
+                      setStockCategory('Todos')
+                    }}
                   >
                     <span className="kpi-label">Productos activos</span>
                     <span className="kpi-value">{stats.total}</span>
@@ -1259,8 +1347,8 @@ export default function App() {
 
                   <button
                     type="button"
-                    className={`kpi-card warn ${stockFilter === 'low' ? 'active' : ''}`}
-                    onClick={() => setStockFilter('low')}
+                    className={`kpi-card warn ${stockStatus === 'low' ? 'active' : ''}`}
+                    onClick={() => setStockStatus('low')}
                   >
                     <span className="kpi-label">Stock bajo / Comprar</span>
                     <span className="kpi-value">{stats.low}</span>
@@ -1268,8 +1356,8 @@ export default function App() {
 
                   <button
                     type="button"
-                    className="kpi-card danger"
-                    onClick={() => setStockFilter('low')}
+                    className={`kpi-card danger ${stockStatus === 'out' ? 'active' : ''}`}
+                    onClick={() => setStockStatus('out')}
                   >
                     <span className="kpi-label">Agotados</span>
                     <span className="kpi-value">{stats.out}</span>
@@ -1292,7 +1380,7 @@ export default function App() {
                       <input
                         className="search-input"
                         type="search"
-                        placeholder="Buscar producto..."
+                        placeholder="Buscar producto, categoría o unidad..."
                         value={stockSearch}
                         onChange={(e) => setStockSearch(e.target.value)}
                       />
@@ -1306,6 +1394,42 @@ export default function App() {
                           <IconX />
                         </button>
                       )}
+                    </div>
+
+                    <div className="control-select-wrap">
+                      <label className="control-select-label" htmlFor="stock-status-filter">
+                        Estado
+                      </label>
+                      <select
+                        id="stock-status-filter"
+                        className="control-select"
+                        value={stockStatus}
+                        onChange={(e) => setStockStatus(e.target.value as StockStatusFilter)}
+                      >
+                        {STOCK_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="control-select-wrap">
+                      <label className="control-select-label" htmlFor="stock-sort">
+                        Ordenar
+                      </label>
+                      <select
+                        id="stock-sort"
+                        className="control-select"
+                        value={stockSort}
+                        onChange={(e) => setStockSort(e.target.value as ProductSortOption)}
+                      >
+                        {PRODUCT_SORT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="view-toggle" role="group" aria-label="Tipo de vista">
@@ -1328,39 +1452,50 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="chip-bar">
-                    <button
-                      type="button"
-                      className={`chip ${stockFilter === 'Todos' ? 'active' : ''}`}
-                      onClick={() => setStockFilter('Todos')}
-                    >
-                      Todos <span className="chip-count">{stats.total}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`chip warn-chip ${stockFilter === 'low' ? 'active' : ''}`}
-                      onClick={() => setStockFilter('low')}
-                    >
-                      Stock bajo <span className="chip-count">{stats.low}</span>
-                    </button>
-                    {PRODUCT_TYPES.map((t) => {
-                      const count =
-                        t === 'Fresco'
-                          ? stats.fresco
-                          : t === 'Congelado'
-                          ? stats.congelado
-                          : stats.estanteria
-                      return (
+                  <div className="toolbar-meta-row">
+                    <div className="chip-bar">
+                      <button
+                        type="button"
+                        className={`chip ${stockCategory === 'Todos' ? 'active' : ''}`}
+                        onClick={() => setStockCategory('Todos')}
+                      >
+                        Todas <span className="chip-count">{stats.total}</span>
+                      </button>
+                      {PRODUCT_TYPES.map((t) => {
+                        const count =
+                          t === 'Fresco'
+                            ? stats.fresco
+                            : t === 'Congelado'
+                            ? stats.congelado
+                            : stats.estanteria
+                        return (
+                          <button
+                            key={t}
+                            type="button"
+                            className={`chip ${stockCategory === t ? 'active' : ''}`}
+                            onClick={() => setStockCategory(t)}
+                          >
+                            {PRODUCT_TYPE_LABELS[t]} <span className="chip-count">{count}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <div className="toolbar-meta-right">
+                      <span className="results-count">
+                        {filteredStock.length} de {stats.total} productos
+                      </span>
+                      {hasCustomStockControls && (
                         <button
-                          key={t}
                           type="button"
-                          className={`chip ${stockFilter === t ? 'active' : ''}`}
-                          onClick={() => setStockFilter(t)}
+                          className="reset-filters-btn"
+                          onClick={resetStockControls}
                         >
-                          {PRODUCT_TYPE_LABELS[t]} <span className="chip-count">{count}</span>
+                          <IconX />
+                          <span>Restablecer</span>
                         </button>
-                      )
-                    })}
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1370,7 +1505,7 @@ export default function App() {
                     <p>
                       {activeProducts.length === 0
                         ? 'Empieza creando tu primer producto de cocina.'
-                        : 'Prueba cambiando el filtro de categoría o el texto de búsqueda.'}
+                        : 'Prueba cambiando la categoría, el estado o el texto de búsqueda.'}
                     </p>
                     {activeProducts.length === 0 ? (
                       <button
@@ -1385,12 +1520,9 @@ export default function App() {
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        onClick={() => {
-                          setStockFilter('Todos')
-                          setStockSearch('')
-                        }}
+                        onClick={resetStockControls}
                       >
-                        Quitar filtros
+                        Restablecer filtros
                       </button>
                     )}
                   </div>
@@ -1410,6 +1542,12 @@ export default function App() {
                                 </span>
                                 <span className={st.badgeClass}>{st.label}</span>
                               </div>
+                              <span
+                                className={`mov-count-badge ${p.movement_count > 0 ? 'has-usage' : ''}`}
+                                title="Total de movimientos registrados"
+                              >
+                                {p.movement_count} mov.
+                              </span>
                             </div>
                             <h2 className="stock-name">{p.name}</h2>
                           </div>
@@ -1489,6 +1627,7 @@ export default function App() {
                             <th>Producto</th>
                             <th>Categoría</th>
                             <th>Stock</th>
+                            <th>Mov.</th>
                             <th>Estado</th>
                             <th style={{ textAlign: 'right' }}>Acciones rápidas</th>
                           </tr>
@@ -1511,6 +1650,13 @@ export default function App() {
                                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                                     Mín. {formatQty(p.quantity_alert)}
                                   </div>
+                                </td>
+                                <td className="cell-num">
+                                  <span
+                                    className={`mov-count-badge ${p.movement_count > 0 ? 'has-usage' : ''}`}
+                                  >
+                                    {p.movement_count}
+                                  </span>
                                 </td>
                                 <td>
                                   <span className={st.badgeClass}>{st.label}</span>
@@ -1583,6 +1729,42 @@ export default function App() {
                       )}
                     </div>
 
+                    <div className="control-select-wrap">
+                      <label className="control-select-label" htmlFor="prod-status-filter">
+                        Stock
+                      </label>
+                      <select
+                        id="prod-status-filter"
+                        className="control-select"
+                        value={prodStatus}
+                        onChange={(e) => setProdStatus(e.target.value as StockStatusFilter)}
+                      >
+                        {STOCK_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="control-select-wrap">
+                      <label className="control-select-label" htmlFor="prod-sort">
+                        Ordenar
+                      </label>
+                      <select
+                        id="prod-sort"
+                        className="control-select"
+                        value={prodSort}
+                        onChange={(e) => setProdSort(e.target.value as ProductSortOption)}
+                      >
+                        {PRODUCT_SORT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
                     <label className="toggle-label">
                       <input
                         type="checkbox"
@@ -1593,39 +1775,67 @@ export default function App() {
                     </label>
                   </div>
 
-                  <div className="chip-bar">
-                    <button
-                      type="button"
-                      className={`chip ${prodFilterType === 'Todos' ? 'active' : ''}`}
-                      onClick={() => setProdFilterType('Todos')}
-                    >
-                      Todos
-                    </button>
-                    {PRODUCT_TYPES.map((t) => (
+                  <div className="toolbar-meta-row">
+                    <div className="chip-bar">
                       <button
-                        key={t}
                         type="button"
-                        className={`chip ${prodFilterType === t ? 'active' : ''}`}
-                        onClick={() => setProdFilterType(t)}
+                        className={`chip ${prodFilterType === 'Todos' ? 'active' : ''}`}
+                        onClick={() => setProdFilterType('Todos')}
                       >
-                        {PRODUCT_TYPE_LABELS[t]}
+                        Todas
                       </button>
-                    ))}
+                      {PRODUCT_TYPES.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          className={`chip ${prodFilterType === t ? 'active' : ''}`}
+                          onClick={() => setProdFilterType(t)}
+                        >
+                          {PRODUCT_TYPE_LABELS[t]}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="toolbar-meta-right">
+                      <span className="results-count">
+                        {filteredProducts.length} de {showInactive ? products.length : stats.total} productos
+                      </span>
+                      {hasCustomProdControls && (
+                        <button
+                          type="button"
+                          className="reset-filters-btn"
+                          onClick={resetProdControls}
+                        >
+                          <IconX />
+                          <span>Restablecer</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {filteredProducts.length === 0 ? (
                   <div className="empty-state">
                     <h3>No se encontraron productos</h3>
-                    <p>Añade un nuevo producto o activa la opción de mostrar inactivos.</p>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => setProductModalState({ open: true, product: null })}
-                    >
-                      <IconPlus />
-                      <span>Nuevo producto</span>
-                    </button>
+                    <p>Añade un nuevo producto o restablece los filtros activos.</p>
+                    {products.length === 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => setProductModalState({ open: true, product: null })}
+                      >
+                        <IconPlus />
+                        <span>Nuevo producto</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={resetProdControls}
+                      >
+                        Restablecer filtros
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="table-card">
@@ -1638,6 +1848,7 @@ export default function App() {
                             <th>Unidad</th>
                             <th>Stock actual</th>
                             <th>Alerta ≤</th>
+                            <th>Mov.</th>
                             <th>Estado</th>
                             <th style={{ textAlign: 'right' }}>Acciones</th>
                           </tr>
@@ -1660,6 +1871,13 @@ export default function App() {
                                 <td className="cell-num">
                                   {formatQty(p.quantity_alert)} {p.unit}
                                 </td>
+                                <td className="cell-num">
+                                  <span
+                                    className={`mov-count-badge ${p.movement_count > 0 ? 'has-usage' : ''}`}
+                                  >
+                                    {p.movement_count}
+                                  </span>
+                                </td>
                                 <td>
                                   <span className={p.active ? 'badge badge-ok' : 'badge badge-inactive'}>
                                     {p.active ? 'Activo' : 'Inactivo'}
@@ -1680,6 +1898,7 @@ export default function App() {
                                       type="button"
                                       className="btn btn-secondary btn-sm"
                                       onClick={() => openProductHistory(p)}
+                                      title="Ver movimientos"
                                     >
                                       <IconHistory />
                                     </button>
@@ -1732,6 +1951,43 @@ export default function App() {
                       )}
                     </div>
 
+                    <div className="control-select-wrap">
+                      <label className="control-select-label" htmlFor="mov-cat-filter">
+                        Categoría
+                      </label>
+                      <select
+                        id="mov-cat-filter"
+                        className="control-select"
+                        value={movCategory}
+                        onChange={(e) => setMovCategory(e.target.value as 'Todos' | ProductType)}
+                      >
+                        <option value="Todos">Todas</option>
+                        {PRODUCT_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {PRODUCT_TYPE_LABELS[t]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="control-select-wrap">
+                      <label className="control-select-label" htmlFor="mov-sort">
+                        Ordenar
+                      </label>
+                      <select
+                        id="mov-sort"
+                        className="control-select"
+                        value={movSort}
+                        onChange={(e) => setMovSort(e.target.value as MovementSortOption)}
+                      >
+                        {MOVEMENT_SORT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
                     {movFilterProduct && (
                       <span className="active-filter-pill">
                         <span>Producto: {movFilterProduct.name}</span>
@@ -1746,24 +2002,42 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="chip-bar">
-                    <button
-                      type="button"
-                      className={`chip ${movFilterType === 'Todos' ? 'active' : ''}`}
-                      onClick={() => setMovFilterType('Todos')}
-                    >
-                      Todos
-                    </button>
-                    {(Object.keys(MOVEMENT_TYPE_META) as MovementType[]).map((t) => (
+                  <div className="toolbar-meta-row">
+                    <div className="chip-bar">
                       <button
-                        key={t}
                         type="button"
-                        className={`chip ${movFilterType === t ? 'active' : ''}`}
-                        onClick={() => setMovFilterType(t)}
+                        className={`chip ${movFilterType === 'Todos' ? 'active' : ''}`}
+                        onClick={() => setMovFilterType('Todos')}
                       >
-                        {MOVEMENT_TYPE_META[t].shortLabel}
+                        Todos
                       </button>
-                    ))}
+                      {(Object.keys(MOVEMENT_TYPE_META) as MovementType[]).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          className={`chip ${movFilterType === t ? 'active' : ''}`}
+                          onClick={() => setMovFilterType(t)}
+                        >
+                          {MOVEMENT_TYPE_META[t].shortLabel}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="toolbar-meta-right">
+                      <span className="results-count">
+                        {filteredMovements.length} de {movements.length} movimientos
+                      </span>
+                      {hasCustomMovControls && (
+                        <button
+                          type="button"
+                          className="reset-filters-btn"
+                          onClick={resetMovControls}
+                        >
+                          <IconX />
+                          <span>Restablecer</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1773,15 +2047,25 @@ export default function App() {
                     <p>
                       Los ajustes rápidos de Stock y los registros manuales aparecerán aquí con fecha y hora.
                     </p>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => setMovementModalState({ open: true, idStock: null })}
-                      disabled={activeProducts.length === 0}
-                    >
-                      <IconPlus />
-                      <span>Registrar movimiento</span>
-                    </button>
+                    {hasCustomMovControls ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={resetMovControls}
+                      >
+                        Restablecer filtros
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => setMovementModalState({ open: true, idStock: null })}
+                        disabled={activeProducts.length === 0}
+                      >
+                        <IconPlus />
+                        <span>Registrar movimiento</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="table-card">
@@ -1875,23 +2159,20 @@ export default function App() {
           product={productModalState.product}
           onClose={() => setProductModalState({ open: false, product: null })}
           onSaved={(saved, isNew) => {
-            setProducts((prev) => {
-              const next = isNew
+            setProducts((prev) =>
+              isNew
                 ? [...prev, saved]
                 : prev.map((p) => (p.id === saved.id ? saved : p))
-              return next.sort((a, b) => {
-                if (a.active !== b.active) return a.active ? -1 : 1
-                if (a.type !== b.type) return a.type.localeCompare(b.type)
-                return a.name.toLowerCase().localeCompare(b.name.toLowerCase())
-              })
-            })
+            )
             if (isNew && saved.quantity > 0) {
               void getMovimientos({ limit: 150 })
                 .then(setMovements)
                 .catch(() => {})
             }
             setProductModalState({ open: false, product: null })
-            showToast(isNew ? `Producto "${saved.name}" creado.` : `Producto "${saved.name}" actualizado.`)
+            showToast(
+              isNew ? `Producto "${saved.name}" creado.` : `Producto "${saved.name}" actualizado.`
+            )
           }}
         />
       )}
@@ -1902,13 +2183,7 @@ export default function App() {
           initialProductIdStock={movementModalState.idStock}
           onClose={() => setMovementModalState({ open: false, idStock: null })}
           onCompleted={(res) => {
-            patchLocalStock(
-              res.idStock,
-              res.newQuantity,
-              res.newAlert,
-              res.updateDate,
-              res.lowStock
-            )
+            patchLocalStock(res.stock)
             if (res.movement) {
               const createdMov = res.movement
               setMovements((prev) => [createdMov, ...prev].slice(0, 150))

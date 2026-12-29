@@ -50,6 +50,8 @@ function mapProductRow(row) {
     quantity_alert: quantityAlert,
     update_date: row.update_date,
     low_stock: Boolean(row.low_stock ?? quantity <= quantityAlert),
+    movement_count: Number(row.movement_count ?? 0),
+    last_movement_date: row.last_movement_date ?? null,
   }
 }
 
@@ -68,6 +70,21 @@ function mapMovementRow(row) {
   }
 }
 
+async function getStockMovementStats(client, idStock) {
+  const res = await client.query(
+    `SELECT
+       COUNT(*)::int AS movement_count,
+       MAX(date) AS last_movement_date
+     FROM stock_movements
+     WHERE id_stock = $1`,
+    [idStock]
+  )
+  return {
+    movement_count: Number(res.rows[0]?.movement_count ?? 0),
+    last_movement_date: res.rows[0]?.last_movement_date ?? null,
+  }
+}
+
 // 1. Estado de salud y conexión con PostgreSQL
 app.get('/api/health', async (_req, res) => {
   try {
@@ -81,7 +98,7 @@ app.get('/api/health', async (_req, res) => {
   }
 })
 
-// 2. Listar productos con su stock
+// 2. Listar productos ordenados por más movimientos y luego alfabéticamente
 app.get('/api/productos', async (req, res) => {
   const includeInactive = req.query.includeInactive === 'true'
   try {
@@ -98,11 +115,21 @@ app.get('/api/productos', async (req, res) => {
         s.quantity,
         s.quantity_alert,
         s.update_date,
-        (s.quantity <= s.quantity_alert) AS low_stock
+        (s.quantity <= s.quantity_alert) AS low_stock,
+        COALESCE(m.movement_count, 0)::int AS movement_count,
+        m.last_movement_date
       FROM producto p
       INNER JOIN stock s ON s.id_producto = p.id
+      LEFT JOIN (
+        SELECT
+          id_stock,
+          COUNT(*)::int AS movement_count,
+          MAX(date) AS last_movement_date
+        FROM stock_movements
+        GROUP BY id_stock
+      ) m ON m.id_stock = s.id
       WHERE ($1::boolean OR p.active = TRUE)
-      ORDER BY p.active DESC, p.type, LOWER(p.name)
+      ORDER BY p.active DESC, COALESCE(m.movement_count, 0) DESC, LOWER(p.name) ASC
       `,
       [includeInactive]
     )
@@ -163,11 +190,14 @@ app.post('/api/productos', async (req, res) => {
       )
     }
 
+    const movStats = await getStockMovementStats(client, st.id_stock)
     await client.query('COMMIT')
+
     res.status(201).json(
       mapProductRow({
         ...prod,
         ...st,
+        ...movStats,
         low_stock: Number(st.quantity) <= Number(st.quantity_alert),
       })
     )
@@ -257,11 +287,14 @@ app.patch('/api/productos/:id', async (req, res) => {
       stockRow = updStockRes.rows[0]
     }
 
+    const movStats = await getStockMovementStats(client, stockRow.id_stock)
     await client.query('COMMIT')
+
     res.json(
       mapProductRow({
         ...updProdRes.rows[0],
         ...stockRow,
+        ...movStats,
         low_stock: Number(stockRow.quantity) <= Number(stockRow.quantity_alert),
       })
     )
@@ -387,10 +420,13 @@ app.patch('/api/stock/:id_stock', async (req, res) => {
       }
     }
 
+    const movStats = await getStockMovementStats(client, idStock)
     await client.query('COMMIT')
+
     res.json({
       stock: {
         ...updatedStock,
+        ...movStats,
         low_stock: updatedStock.quantity <= updatedStock.quantity_alert,
       },
       movement,
@@ -404,7 +440,7 @@ app.patch('/api/stock/:id_stock', async (req, res) => {
   }
 })
 
-// 6. Consultar historial de movimientos (filtrable por stock, tipo y búsqueda)
+// 6. Consultar historial de movimientos
 app.get('/api/movimientos', async (req, res) => {
   const conditions = []
   const params = []
@@ -541,6 +577,7 @@ app.post('/api/movimientos', async (req, res) => {
       [idStock, type, signedDelta, cleanNotes]
     )
 
+    const movStats = await getStockMovementStats(client, idStock)
     await client.query('COMMIT')
 
     const st = updateRes.rows[0]
@@ -559,6 +596,7 @@ app.post('/api/movimientos', async (req, res) => {
         quantity_alert: Number(st.quantity_alert),
         update_date: st.update_date,
         low_stock: Number(st.quantity) <= Number(st.quantity_alert),
+        ...movStats,
       },
     })
   } catch (err) {
@@ -620,7 +658,9 @@ app.delete('/api/movimientos/:id', async (req, res) => {
       })
     }
 
+    const movStats = await getStockMovementStats(client, idStock)
     await client.query('COMMIT')
+
     const st = updRes.rows[0]
     res.json({
       ok: true,
@@ -632,6 +672,7 @@ app.delete('/api/movimientos/:id', async (req, res) => {
         quantity_alert: Number(st.quantity_alert),
         update_date: st.update_date,
         low_stock: Number(st.quantity) <= Number(st.quantity_alert),
+        ...movStats,
       },
     })
   } catch (err) {

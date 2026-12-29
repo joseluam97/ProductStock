@@ -22,41 +22,31 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return data
 }
 
+export interface StockSnapshot {
+  id_stock: number
+  id_producto: number
+  quantity: number
+  quantity_alert: number
+  update_date: string
+  low_stock: boolean
+  movement_count: number
+  last_movement_date: string | null
+}
+
 export interface StockPatchResponse {
-  stock: {
-    id_stock: number
-    id_producto: number
-    quantity: number
-    quantity_alert: number
-    update_date: string
-    low_stock: boolean
-  }
+  stock: StockSnapshot
   movement: Movement | null
 }
 
 export interface MovementCreateResponse {
   movement: Movement
-  stock: {
-    id_stock: number
-    id_producto: number
-    quantity: number
-    quantity_alert: number
-    update_date: string
-    low_stock: boolean
-  }
+  stock: StockSnapshot
 }
 
 export interface MovementDeleteResponse {
   ok: boolean
   deleted_id: number
-  stock: {
-    id_stock: number
-    id_producto: number
-    quantity: number
-    quantity_alert: number
-    update_date: string
-    low_stock: boolean
-  }
+  stock: StockSnapshot
 }
 
 export function getHealth(): Promise<HealthResponse> {
