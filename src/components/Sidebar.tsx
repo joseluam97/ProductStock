@@ -71,8 +71,8 @@ export function Sidebar({
             <IconKitchenBrand />
           </div>
           <div className="brand-text">
-            <span className="brand-title">ProductStock</span>
-            <span className="brand-subtitle">Inventario de cocina</span>
+            <span className="brand-title">Product Stock</span>
+            <span className="brand-subtitle">Inventario de productos</span>
           </div>
         </div>
 
