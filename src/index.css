@@ -1531,3 +1531,273 @@ button.kpi-card:hover {
     margin-left: 0;
   }
 }
+
+/* ========== Diálogo Mover ampliado para tablet ========== */
+.modal-overlay:has(.modal-movement) {
+  padding: 16px;
+}
+
+.modal-card.modal-movement {
+  width: min(92vw, 1240px);
+  max-width: 1240px;
+  min-height: min(82vh, 780px);
+  max-height: 94vh;
+  padding: 30px 34px;
+  gap: 22px;
+  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-movement .modal-title {
+  font-size: 1.85rem;
+  line-height: 1.15;
+}
+
+.modal-movement .modal-subtitle {
+  font-size: 1.05rem;
+  margin-top: 6px;
+}
+
+.modal-movement .icon-btn {
+  width: 54px;
+  height: 54px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  border-radius: 14px;
+  flex-shrink: 0;
+}
+
+.modal-movement .form-grid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.modal-movement .field {
+  gap: 10px;
+}
+
+.modal-movement .field label {
+  font-size: 0.98rem;
+}
+
+.modal-movement .segmented-grid-5 {
+  gap: 12px;
+}
+
+.modal-movement .seg-btn {
+  min-height: 70px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px solid #cbd5e1;
+  background: #f1f5f9;
+  font-size: 1.08rem;
+  font-weight: 750;
+}
+
+.modal-movement .seg-btn:hover {
+  background: #e2e8f0;
+}
+
+.modal-movement .preset-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 10px;
+}
+
+.modal-movement .preset-btn {
+  min-height: 58px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  font-size: 1.1rem;
+  font-weight: 750;
+}
+
+.modal-movement .preset-btn.active {
+  background: #d1fae5;
+  border-color: #059669;
+  color: #065f46;
+}
+
+.modal-movement .field input,
+.modal-movement .field select {
+  min-height: 64px;
+  padding: 0 18px;
+  border-radius: 14px;
+  border: 1.5px solid #94a3b8;
+  background: #ffffff;
+  font-size: 1.4rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.modal-movement .field textarea {
+  min-height: 88px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1.5px solid #94a3b8;
+  background: #ffffff;
+  font-size: 1.02rem;
+}
+
+.modal-movement .preview-box {
+  padding: 18px 22px;
+  border-radius: 14px;
+  border: 1.5px solid #cbd5e1;
+  background: #f1f5f9;
+  font-size: 1.25rem;
+}
+
+.modal-movement .preview-box.invalid {
+  background: var(--danger-bg);
+  border-color: #f87171;
+}
+
+.modal-movement .modal-footer {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 14px;
+  padding-top: 18px;
+  border-top: 1.5px solid var(--border);
+}
+
+.modal-movement .modal-footer .btn {
+  width: 100%;
+  min-height: 66px;
+  font-size: 1.15rem;
+  font-weight: 750;
+  border-radius: 14px;
+}
+
+.modal-movement .modal-footer .btn-secondary {
+  border: 1.5px solid #94a3b8;
+  background: #f8fafc;
+}
+
+/* ========== Botones rápidos en modo Lista (-1 / -0.5 / +0.5 / +1 / Mover) ========== */
+.data-table:has(.list-actions) {
+  min-width: 880px;
+}
+
+.row-actions.list-actions {
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+.list-step-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.list-step-btn {
+  min-height: 44px;
+  min-width: 58px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1.5px solid transparent;
+  font-size: 0.92rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.08s ease, background 0.15s ease;
+}
+
+.list-step-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.list-step-btn.minus-lg {
+  background: #fee2e2;
+  border-color: #f87171;
+  color: #991b1b;
+}
+
+.list-step-btn.minus-lg:hover:not(:disabled) {
+  background: #fecaca;
+}
+
+.list-step-btn.minus-sm {
+  background: #fff1f2;
+  border-color: #fda4af;
+  color: #be123c;
+}
+
+.list-step-btn.minus-sm:hover:not(:disabled) {
+  background: #ffe4e6;
+}
+
+.list-step-btn.plus-sm {
+  background: #ecfdf5;
+  border-color: #34d399;
+  color: #047857;
+}
+
+.list-step-btn.plus-sm:hover:not(:disabled) {
+  background: #d1fae5;
+}
+
+.list-step-btn.plus-lg {
+  background: #059669;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.list-step-btn.plus-lg:hover:not(:disabled) {
+  background: #047857;
+}
+
+.list-step-btn.move {
+  min-width: 72px;
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.list-step-btn.move:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+/* Ajuste para móvil y tablet estrecha */
+@media (max-width: 760px) {
+  .modal-overlay:has(.modal-movement) {
+    padding: 10px;
+  }
+
+  .modal-card.modal-movement {
+    width: calc(100vw - 20px);
+    min-height: 88vh;
+    max-height: 96vh;
+    padding: 20px 18px;
+    border-radius: 18px;
+  }
+
+  .modal-movement .modal-title {
+    font-size: 1.45rem;
+  }
+
+  .modal-movement .seg-btn {
+    min-height: 58px;
+    font-size: 0.96rem;
+  }
+
+  .modal-movement .preset-row {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .modal-movement .modal-footer .btn {
+    min-height: 58px;
+    font-size: 1.04rem;
+  }
+}

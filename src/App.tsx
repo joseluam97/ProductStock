@@ -318,7 +318,7 @@ function ProductModal({ product, onClose, onSaved }: ProductModalProps) {
         if (e.target === e.currentTarget && !saving) onClose()
       }}
     >
-      <div className="modal-card">
+      <div className="modal-card modal-movement">
         <div className="modal-header">
           <div>
             <h2 className="modal-title">{isNew ? 'Nuevo producto' : 'Editar producto'}</h2>
@@ -607,7 +607,7 @@ function MovementModal({
         if (e.target === e.currentTarget && !saving) onClose()
       }}
     >
-      <div className="modal-card">
+      <div className="modal-card modal-movement">
         <div className="modal-header">
           <div>
             <h2 className="modal-title">
@@ -1000,12 +1000,17 @@ export default function App() {
     )
   }
 
-  async function handleQuickStep(p: ProductStock, direction: 'minus' | 'plus') {
-    const step = getQuickStep(p.unit)
+  async function handleQuickStep(
+    p: ProductStock,
+    direction: 'minus' | 'plus',
+    customStep?: number
+  ) {
+    const step = customStep ?? getQuickStep(p.unit)
     const isMinus = direction === 'minus'
     if (isMinus && p.quantity <= 0) return
 
-    const amount = isMinus ? Math.min(step, p.quantity) : step
+    const amount = Math.round((isMinus ? Math.min(step, p.quantity) : step) * 100) / 100
+    if (amount <= 0) return
     const movType: MovementType = isMinus ? 'consumo_cocina' : 'entrada_compra'
 
     setBusyStockIds((prev) => new Set(prev).add(p.id_stock))
@@ -1529,94 +1534,89 @@ export default function App() {
                 ) : stockView === 'grid' ? (
                   <div className="stock-grid">
                     {filteredStock.map((p) => {
-                      const st = stockStatusInfo(p)
-                      const step = getQuickStep(p.unit)
-                      const isBusy = busyStockIds.has(p.id_stock)
-                      return (
-                        <article key={p.id} className={`stock-card ${st.cardClass}`}>
-                          <div>
-                            <div className="stock-card-top">
-                              <div className="stock-badges">
-                                <span className={categoryBadgeClass(p.type)}>
-                                  {PRODUCT_TYPE_LABELS[p.type]}
-                                </span>
-                                <span className={st.badgeClass}>{st.label}</span>
-                              </div>
-                              <span
-                                className={`mov-count-badge ${p.movement_count > 0 ? 'has-usage' : ''}`}
-                                title="Total de movimientos registrados"
-                              >
-                                {p.movement_count} mov.
-                              </span>
-                            </div>
-                            <h2 className="stock-name">{p.name}</h2>
-                          </div>
-
-                          <div className="stock-qty-row">
-                            <button
-                              type="button"
-                              className="stock-qty-btn"
-                              onClick={() => setMovementModalState({ open: true, idStock: p.id_stock })}
-                              title="Pulsar para mover o ajustar cantidad"
-                            >
-                              <span className="stock-qty-value">{formatQty(p.quantity)}</span>
-                              <span className="stock-qty-unit">{p.unit}</span>
-                            </button>
-                            <span className="stock-alert-meta">
-                              Mín. {formatQty(p.quantity_alert)}
-                            </span>
-                          </div>
-
-                          <div className="stock-bar-track" aria-hidden="true">
-                            <div
-                              className={`stock-bar-fill ${st.barClass}`}
-                              style={{ width: `${st.barWidth}%` }}
-                            />
-                          </div>
-
-                          <div className="stock-actions">
-                            <button
-                              type="button"
-                              className="stepper-btn minus"
-                              disabled={isBusy || p.quantity <= 0}
-                              onClick={() => void handleQuickStep(p, 'minus')}
-                              title={`Restar ${step} ${p.unit} (consumo)`}
-                            >
-                              −{step}
-                            </button>
-                            <button
-                              type="button"
-                              className="stepper-btn plus"
-                              disabled={isBusy}
-                              onClick={() => void handleQuickStep(p, 'plus')}
-                              title={`Sumar ${step} ${p.unit} (compra)`}
-                            >
-                              +{step}
-                            </button>
-                            <button
-                              type="button"
-                              className="stepper-btn move"
-                              disabled={isBusy}
-                              onClick={() => setMovementModalState({ open: true, idStock: p.id_stock })}
-                            >
-                              Mover
-                            </button>
-                          </div>
-
-                          <div className="stock-card-footer">
-                            <span>Act. {formatDateTime(p.update_date)}</span>
-                            <button
-                              type="button"
-                              className="link-btn"
-                              onClick={() => openProductHistory(p)}
-                            >
-                              <IconHistory />
-                              <span>Historial</span>
-                            </button>
-                          </div>
-                        </article>
-                      )
-                    })}
+                            const st = stockStatusInfo(p)
+                            const isBusy = busyStockIds.has(p.id_stock)
+                            return (
+                              <tr key={p.id}>
+                                <td className="cell-strong">{p.name}</td>
+                                <td>
+                                  <span className={categoryBadgeClass(p.type)}>
+                                    {PRODUCT_TYPE_LABELS[p.type]}
+                                  </span>
+                                </td>
+                                <td className="cell-num">
+                                  <strong>{formatQty(p.quantity)}</strong> {p.unit}
+                                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                    Mín. {formatQty(p.quantity_alert)}
+                                  </div>
+                                </td>
+                                <td className="cell-num">
+                                  <span
+                                    className={`mov-count-badge ${p.movement_count > 0 ? 'has-usage' : ''}`}
+                                  >
+                                    {p.movement_count}
+                                  </span>
+                                </td>
+                                <td>
+                                  <span className={st.badgeClass}>{st.label}</span>
+                                </td>
+                                <td>
+                                  <div className="row-actions list-actions">
+                                    <div className="list-step-pair">
+                                      <button
+                                        type="button"
+                                        className="list-step-btn minus-lg"
+                                        disabled={isBusy || p.quantity <= 0}
+                                        onClick={() => void handleQuickStep(p, 'minus', 1)}
+                                        title={`Restar 1 ${p.unit} (consumo)`}
+                                      >
+                                        −1
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="list-step-btn minus-sm"
+                                        disabled={isBusy || p.quantity <= 0}
+                                        onClick={() => void handleQuickStep(p, 'minus', 0.5)}
+                                        title={`Restar 0.5 ${p.unit} (consumo)`}
+                                      >
+                                        −0.5
+                                      </button>
+                                    </div>
+                                    <div className="list-step-pair">
+                                      <button
+                                        type="button"
+                                        className="list-step-btn plus-sm"
+                                        disabled={isBusy}
+                                        onClick={() => void handleQuickStep(p, 'plus', 0.5)}
+                                        title={`Sumar 0.5 ${p.unit} (compra)`}
+                                      >
+                                        +0.5
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="list-step-btn plus-lg"
+                                        disabled={isBusy}
+                                        onClick={() => void handleQuickStep(p, 'plus', 1)}
+                                        title={`Sumar 1 ${p.unit} (compra)`}
+                                      >
+                                        +1
+                                      </button>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="list-step-btn move"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        setMovementModalState({ open: true, idStock: p.id_stock })
+                                      }
+                                    >
+                                      Mover
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            )
+                          })}
                   </div>
                 ) : (
                   <div className="table-card">
