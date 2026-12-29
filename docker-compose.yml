@@ -11,10 +11,10 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
     restart: unless-stopped
 
-  web-prueba:
+  web-product-stock:
     build: .
     pull_policy: build
-    container_name: web-prueba
+    container_name: web-product-stock
     depends_on:
       - api
     ports:
